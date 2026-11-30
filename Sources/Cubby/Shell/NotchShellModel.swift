@@ -87,9 +87,10 @@ final class NotchShellModel: ObservableObject {
               width: openedSize.width, height: openedSize.height)
     }
 
-    func open() {
+    /// Ouvre le panneau sur `tab`, ou à défaut sur l'onglet prioritaire (épingle/auto).
+    func open(on tab: HubTab? = nil) {
         cancelIdleClose()
-        if let t = resolveOpenTab?() { tab = t }
+        if let t = tab ?? resolveOpenTab?() { self.tab = t }
         status = .opened
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -116,6 +117,17 @@ final class NotchShellModel: ObservableObject {
             wantsMouseEvents = true
         case .closed:
             wantsMouseEvents = pinnedContentRect != .zero && pinnedContentRect.contains(p)
+        }
+    }
+
+    /// Un fichier glissé passe en `m` (coords écran) : sur l'encoche fermée elle
+    /// s'ouvre sur Fichiers ; panneau déjà ouvert sur un autre onglet → Fichiers.
+    func fileDragMoved(to m: NSPoint) {
+        switch status {
+        case .closed, .popping:
+            if hit(m) { open(on: .bac) }
+        case .opened:
+            if tab != .bac, openedRect.contains(m) { tab = .bac }
         }
     }
 
@@ -160,13 +172,11 @@ final class NotchShellModel: ObservableObject {
             }
             .store(in: &cancellables)
 
-        // ouvre au survol pendant un glisser de fichier (drag&drop arrivant de l'extérieur)
+        // un fichier glissé vers Cubby ouvre toujours l'onglet Fichiers — jamais
+        // l'onglet épinglé : c'est là, et seulement là, qu'on peut le déposer
         events.mouseDraggingFile
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                guard let self else { return }
-                if status != .opened, hit(NSEvent.mouseLocation) { open() }
-            }
+            .sink { [weak self] _ in self?.fileDragMoved(to: NSEvent.mouseLocation) }
             .store(in: &cancellables)
 
         $status

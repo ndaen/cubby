@@ -40,8 +40,7 @@ final class NotchWindowController: NSWindowController {
         // fin d'une phase : l'encoche s'ouvre d'elle-même sur le compte à rebours.
         // C'est le shell qui s'abonne au modèle, jamais l'inverse.
         pomo.onPhaseEnded = { [weak shellModel] in
-            shellModel?.tab = .pomodoro
-            shellModel?.open()
+            shellModel?.open(on: .pomodoro)
         }
 
         let host = NSHostingView(rootView: root)

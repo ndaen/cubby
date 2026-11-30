@@ -98,7 +98,7 @@ struct NotchRootView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(shell.animation, value: shell.status)
         .onChange(of: dropTargeting) { _, targeted in
-            if targeted { shell.tab = .bac; shell.open() }
+            if targeted { shell.open(on: .bac) }
         }
         .onChange(of: showPomodoro) { _, on in
             if !on {
@@ -132,8 +132,7 @@ struct NotchRootView: View {
                 guard let url else { return }
                 Task { @MainActor in
                     FileShelf.shared.add([url.standardizedFileURL])
-                    shell.tab = .bac
-                    shell.open()
+                    shell.open(on: .bac)
                 }
             }
         }
