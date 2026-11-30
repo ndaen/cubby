@@ -6,6 +6,17 @@
     <description>Updates for Cubby</description>
     <language>en</language>
     <item>
+      <title>0.4.4</title>
+      <pubDate>Mon, 30 Nov 2026 20:18:32 GMT</pubDate>
+      <sparkle:version>0.4.4</sparkle:version>
+      <sparkle:shortVersionString>0.4.4</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:releaseNotesLink>https://github.com/ndaen/cubby/releases/tag/v0.4.4</sparkle:releaseNotesLink>
+      <enclosure url="https://github.com/ndaen/cubby/releases/download/v0.4.4/Cubby-0.4.4.zip"
+                 sparkle:edSignature="D23r78kmwgCso2KCDu2IEqFZ5zES+fmqdbn04LbByJpTVBe8hbjIg4uT6g8dZeoJb8VvKNp6mwuLyP/qkA2eCQ==" length="38569258"
+                 type="application/octet-stream"/>
+    </item>
+    <item>
       <title>0.4.3</title>
       <pubDate>Tue, 27 Oct 2026 22:14:19 GMT</pubDate>
       <sparkle:version>0.4.3</sparkle:version>
