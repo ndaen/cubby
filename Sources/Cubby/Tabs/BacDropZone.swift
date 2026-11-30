@@ -1,4 +1,6 @@
 // Zone de dépôt scindée de l'onglet Fichiers : Bac (garder) / Réduire (compresser).
+// Pas de retour haptique : macOS ne le joue pas pendant un glisser venu d'une autre app
+// (essayé, retiré).
 // Animations calquées sur la maquette validée (brag-output-2026-11-30-174930).
 import AppKit
 import SwiftUI
@@ -473,7 +475,6 @@ struct BacDropDelegate: DropDelegate {
 
     func performDrop(info: DropInfo) -> Bool {
         let s = side ?? DropSplit.side(x: info.location.x, total: width, current: nil)
-        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
         // la session est finie : on ne compte pas sur un dropExited après le dépôt
         // (la carte reste affichée via holdSide le temps de l'animation)
         dragging = false; side = nil; cursor = nil
@@ -484,8 +485,6 @@ struct BacDropDelegate: DropDelegate {
     private func update(_ info: DropInfo) {
         let s = DropSplit.side(x: info.location.x, total: width, current: side)
         if s != side {
-            // un cran sur le trackpad à chaque bascule, pas en continu
-            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
             withAnimation(Self.magnet) { side = s }
         }
         withAnimation(.interactiveSpring(response: 0.22, dampingFraction: 0.86)) { cursor = info.location }

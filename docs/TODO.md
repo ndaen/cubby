@@ -29,10 +29,11 @@ Statut : **correctif fait** ; feature **en attente de validation** (maquette ani
 - [x] **4. Animations** : aimant (60/40, halo, icône penchée, pointillés convergents, point de chute
   attiré — remplace la vignette attirée de la maquette : l'image de glisser appartient à macOS),
   bac qui avale + onde, vignette pressée + anneau + pastille. `accessibilityReduceMotion` respecté.
-- [x] **4b. Retour haptique** : `.alignment` à chaque bascule, `.levelChange` au dépôt.
+- [x] **4b. Retour haptique** : essayé (`.alignment` / `.levelChange`), imperceptible en vrai pendant un
+  glisser venu du Finder → retiré à la demande de Noah.
 - [x] **4c. Bouton « Réduire »** au survol d'une puce (+ clic droit), résultat inséré juste après.
 - [x] **5. Vérification** : tests, build, essai du moteur sur de vrais fichiers, captures hors écran.
-- [ ] **6. Essai réel par Noah** : glisser une image / un PDF sur Bac puis sur Réduire, bouton « Réduire »
+- [x] **6. Essai réel par Noah** (validé : « c'est parfait », sauf l'haptique) : glisser une image / un PDF sur Bac puis sur Réduire, bouton « Réduire »
   au survol d'une puce, glisser une puce vers le Finder (ne doit plus déclencher la zone scindée).
 
 ### Review
@@ -50,7 +51,7 @@ Statut : **correctif fait** ; feature **en attente de validation** (maquette ani
   Assumé : un résultat terminé après « Vider » revient dans le bac (travail demandé, pas perdu).
 - Pièges rencontrés : options d'écriture PDFKit sans effet (→ filtre Quartz) ; un seul tracé géant de
   segments croisés est pathologique à rastériser (fixture de test remplacée).
-- **Non vérifié en vrai** : le glisser-déposer réel (aimant, haptique, avalé), faute de piloter la souris.
+- Essai réel par Noah sur la build de dev : tout validé ; retour haptique jamais ressenti → retiré.
 
 # TODO — landing : style inspiré de raycast.com (lots 1 + 2)
 
