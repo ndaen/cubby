@@ -1,3 +1,57 @@
+# TODO — Fichiers : dépôt prioritaire + module « Réduire » (Shrinker)
+
+Source : prototype web Shrinky (compression d'une image / d'un PDF jusqu'à une taille cible, 100 % local).
+Statut : **correctif fait** ; feature **en attente de validation** (maquette animée brag + ce plan).
+
+- [x] **0. Correctif : un fichier glissé ouvre toujours l'onglet Fichiers.**
+  Cause : `open()` réimposait l'onglet prioritaire (épingle/auto) *après* `tab = .bac`. → `open(on:)`.
+  Le moniteur de glisser ne réagit plus qu'à un vrai glisser de fichier (presse-papiers de drag modifié
+  depuis le clic + `fileURL`), plus aux fenêtres déplacées. Panneau déjà ouvert sur un autre onglet →
+  bascule sur Fichiers. Même bug corrigé pour la fin de phase Pomodoro (`open(on: .pomodoro)`).
+  Tests : `NotchShellOpenTests` (17) — `open(on:)`, routage du glisser selon l'état et la position
+  (`fileDragMoved(to:)`), détection d'un vrai glisser de fichier (`EventMonitors.isFileDrag`).
+  Vérifiés par mutation : l'ancien comportement fait échouer 5 tests. Suite complète : 59 verts
+  (lancer avec `arch -arm64 xcrun xctest .build/out/Products/Debug/CubbyTests.xctest` après
+  `swift build --build-tests` : `swift test` ne charge pas le bundle arm64 sur cette machine).
+  Reste : essai réel par Noah (glisser un fichier avec un onglet épinglé).
+- [x] **1. Moteur `Files/Shrinker.swift` (logique pure + tests).**
+  - `ShrinkSearch.fit(target:encode:)` : paliers d'échelle × dichotomie sur la qualité (comme Shrinky).
+  - Images : ImageIO (miniature à l'échelle + orientation EXIF, alpha aplati sur blanc, JPEG) ;
+    métadonnées (GPS…) non recopiées.
+  - PDF : **filtre Quartz paramétré** (celui d'Aperçu → « Réduire la taille du fichier ») piloté par la
+    même recherche → texte gardé ; repli : pages recomposées en images. Les options d'écriture de PDFKit
+    (`saveImagesAsJPEG`, `optimizeImagesForScreen`) ne réduisent rien : mesuré, abandonné.
+  - Sortie : `~/Downloads/<nom>-compresse.<ext>`, suffixe « 2 », « 3 »… jamais d'écrasement.
+- [x] **2. `ShrinkModel`** : cible mémorisée (200 Ko · 500 Ko · 1 Mo · 2 Mo · 5 Mo, décimal comme le Finder),
+  file sérielle hors du fil principal, résultat déposé dans le bac après une courte tenue d'affichage.
+- [x] **3. Zone scindée** (`Tabs/BacDropZone.swift`) : un `DropDelegate`, côté = séparateur courant
+  (hystérésis 40–60 %), sélecteur de taille cible dans l'onglet.
+- [x] **4. Animations** : aimant (60/40, halo, icône penchée, pointillés convergents, point de chute
+  attiré — remplace la vignette attirée de la maquette : l'image de glisser appartient à macOS),
+  bac qui avale + onde, vignette pressée + anneau + pastille. `accessibilityReduceMotion` respecté.
+- [x] **4b. Retour haptique** : `.alignment` à chaque bascule, `.levelChange` au dépôt.
+- [x] **4c. Bouton « Réduire »** au survol d'une puce (+ clic droit), résultat inséré juste après.
+- [x] **5. Vérification** : tests, build, essai du moteur sur de vrais fichiers, captures hors écran.
+- [ ] **6. Essai réel par Noah** : glisser une image / un PDF sur Bac puis sur Réduire, bouton « Réduire »
+  au survol d'une puce, glisser une puce vers le Finder (ne doit plus déclencher la zone scindée).
+
+### Review
+- Tests : **115 verts** (`swift build --build-tests && arch -arm64 xcrun xctest .build/out/Products/Debug/CubbyTests.xctest`).
+  Nouveaux : `ShrinkerTests` (26), `ShrinkModelTests` (17), `BacDropZoneTests` (15), `NotchShellOpenTests` (17).
+- Vrais fichiers : HEIC 26,3 Mo → 497 Ko (1,2 s) ; PDF 11 p. 2,7 Mo → 500 Ko texte gardé (5,1 s) ;
+  PDF 18 p. 4,8 Mo → 885 Ko texte gardé (6,5 s), → 198 Ko rastérisé (8,1 s).
+- Captures hors écran (`ImageRenderer`) : `.claude/screenshots/playwright/shrink/` — chevauchement
+  point de chute / sous-titre trouvé et corrigé.
+- Relecture indépendante → corrigé : zone qui pouvait rester ouverte après dépôt, glisser d'une puce
+  vers l'extérieur pris pour un dépôt, mémoire des PDF longs (budget 60 Mpx) et images énormes
+  (8000 px), annulation, aperçu orphelin, qualité JPEG trop basse (échelle d'abord, q ≥ 0,5),
+  résultat plus lourd que l'original (« Impossible de réduire davantage »), texte PDF perdu signalé,
+  stat disque par rendu, message unique pour un dépôt mixte, SVG exclu.
+  Assumé : un résultat terminé après « Vider » revient dans le bac (travail demandé, pas perdu).
+- Pièges rencontrés : options d'écriture PDFKit sans effet (→ filtre Quartz) ; un seul tracé géant de
+  segments croisés est pathologique à rastériser (fixture de test remplacée).
+- **Non vérifié en vrai** : le glisser-déposer réel (aimant, haptique, avalé), faute de piloter la souris.
+
 # TODO — landing : style inspiré de raycast.com (lots 1 + 2)
 
 Décisions validées : lots 1 et 2 ; CSS commun extrait dans `docs/site.css` (EN et FR ne gardent que le HTML/JS).

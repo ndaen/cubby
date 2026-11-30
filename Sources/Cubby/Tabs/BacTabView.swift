@@ -5,11 +5,18 @@ import UniformTypeIdentifiers
 struct ShelfItem: Identifiable, Equatable {
     let id = UUID()
     let url: URL
+    let size: Int           // relevée une fois à l'ajout (le bac ne fait pas de stat par rendu)
+
+    init(url: URL) {
+        self.url = url
+        size = Shrinker.fileSize(url)
+    }
 }
 
 @MainActor
 final class FileShelf: ObservableObject {
     static let shared = FileShelf()
+    init() {}
     @Published var items: [ShelfItem] = []
 
     func add(_ urls: [URL]) {
@@ -17,38 +24,60 @@ final class FileShelf: ObservableObject {
             items.append(ShelfItem(url: u))
         }
     }
+    /// Ajoute `url` juste après l'élément `id` (à la fin s'il a disparu).
+    func insert(_ url: URL, after id: UUID) {
+        guard !items.contains(where: { $0.url == url }) else { return }
+        let i = items.firstIndex { $0.id == id }.map { $0 + 1 } ?? items.endIndex
+        items.insert(ShelfItem(url: url), at: i)
+    }
     func remove(_ item: ShelfItem) { items.removeAll { $0.id == item.id } }
     func clear() { items.removeAll() }
 }
 
 struct BacTabView: View {
     @StateObject private var shelf = FileShelf.shared
+    @ObservedObject private var shrink = ShrinkModel.shared
     @ObservedObject private var loc = Loc.shared
-    @State private var targeted = false
+    // glisser en cours au-dessus de la zone
+    @State private var dragging = false
+    @State private var side: DropSide?
+    @State private var cursor: CGPoint?
+    @State private var width: CGFloat = 508
+    // après un dépôt : la carte reste le temps de l'animation (avalé / lecture des URL)
+    @State private var holdSide: DropSide?
+    @State private var gulp = 0
+    @State private var ripple: BacDropSplit.Ripple?
     @State private var previewed: ShelfItem?
     @State private var hoverTask: Task<Void, Never>?
 
+    private static let land = Animation.spring(response: 0.42, dampingFraction: 0.6)
+    private var splitShown: Bool { dragging || holdSide != nil || shrink.presented != nil }
+
     var body: some View {
         ZStack {
-            if shelf.items.isEmpty {
-                emptyZone
+            if splitShown {
+                BacDropSplit(hovered: dragging ? side : holdSide, cursor: cursor, gulp: gulp,
+                             ripple: ripple, shrink: shrink)
+                    .transition(.opacity)
+            } else if shelf.items.isEmpty {
+                emptyZone.transition(.opacity)
             } else {
-                filledZone
+                filledZone.transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(targeted ? Color.cubby.opacity(0.12) : Color.clear)
-        )
-        .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
-            for p in providers where p.canLoadObject(ofClass: URL.self) {
-                _ = p.loadObject(ofClass: URL.self) { url, _ in
-                    guard let url else { return }
-                    Task { @MainActor in shelf.add([url.standardizedFileURL]) }
-                }
-            }
-            return true
+        .background(GeometryReader { g in
+            Color.clear
+                .onAppear { width = g.size.width }
+                .onChange(of: g.size.width) { _, w in width = w }
+        })
+        .onDrop(of: [.fileURL], delegate: BacDropDelegate(width: width, dragging: $dragging,
+                                                          side: $side, cursor: $cursor,
+                                                          rejects: isShelfDrag, onDrop: drop))
+        .animation(.spring(response: 0.5, dampingFraction: 0.72), value: splitShown)
+        .onChange(of: splitShown) { _, shown in
+            // la rangée disparaît sous la souris sans « fin de survol » : pas d'aperçu orphelin
+            if shown { hoverTask?.cancel(); previewed = nil }
         }
         .onChange(of: shelf.items) { _, items in
             // un fichier retiré ne doit pas laisser son aperçu derrière lui
@@ -56,22 +85,83 @@ struct BacTabView: View {
         }
     }
 
+    /// Glisser d'une puce du bac (vers une autre app) : la zone ne doit pas le
+    /// prendre pour un dépôt — elle remplacerait la rangée, et la puce glissée avec.
+    private func isShelfDrag() -> Bool {
+        let board = NSPasteboard(name: .drag)
+        let urls = board.readObjects(forClasses: [NSURL.self],
+                                     options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        let known = Set(shelf.items.map { $0.url.standardizedFileURL })
+        return !urls.isEmpty && urls.allSatisfy { known.contains($0.standardizedFileURL) }
+    }
+
+    private func drop(_ target: DropSide, at point: CGPoint, _ providers: [NSItemProvider]) {
+        holdSide = target
+        switch target {
+        case .bac:
+            gulp += 1
+            ripple = .init(point: point)
+            Task {
+                let start = ContinuousClock.now
+                let urls = await NSItemProvider.fileURLs(from: providers)
+                try? await Task.sleep(until: start + .milliseconds(420))   // le bac avale d'abord
+                withAnimation(Self.land) {
+                    shelf.add(urls)
+                    holdSide = nil
+                }
+                ripple = nil
+            }
+        case .shrink:
+            Task {
+                let urls = await NSItemProvider.fileURLs(from: providers)
+                shrink.shrink(urls, origin: .drop)
+                holdSide = nil
+            }
+        }
+    }
+
     private var emptyZone: some View {
         RoundedRectangle(cornerRadius: 12, style: .continuous)
             .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [6]))
-            .foregroundStyle(targeted ? Color.cubby : Color.secondary)
+            .foregroundStyle(Color.secondary)
             .overlay {
                 VStack(spacing: 6) {
                     Image(systemName: "tray.and.arrow.down").font(.title)
-                        .foregroundStyle(targeted ? AnyShapeStyle(Color.cubby) : AnyShapeStyle(.secondary))
-                    Text(targeted ? loc.s("Drop here", "Déposez ici")
-                                  : loc.s("Drag files here", "Glissez des fichiers ici")).font(.subheadline)
-                    Text(loc.s("they stay within reach — drag them out anywhere you like",
-                               "ils restent à portée — reglissez-les où vous voulez")).font(.caption2).foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
+                    Text(loc.s("Drag files here", "Glissez des fichiers ici")).font(.subheadline)
+                    Text(loc.s("they stay within reach — or drop them on Shrink",
+                               "ils restent à portée — ou déposez-les sur Réduire")).font(.caption2).foregroundStyle(.tertiary)
                 }
                 .foregroundStyle(.secondary)
             }
+            .overlay(alignment: .bottomTrailing) { targetMenu.padding(6) }
     }
+
+    // taille cible de « Réduire », mémorisée
+    private var targetMenu: some View {
+        Menu {
+            ForEach(ShrinkModel.presets, id: \.self) { p in
+                Button {
+                    shrink.target = p
+                } label: {
+                    if p == shrink.target { Label(size(p), systemImage: "checkmark") } else { Text(size(p)) }
+                }
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "arrow.down.right.and.arrow.up.left")
+                Text("≤ \(size(shrink.target))")
+            }
+            .font(.system(size: 10, weight: .medium))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .foregroundStyle(.secondary)
+        .help(loc.s("Shrink target size", "Taille visée par Réduire"))
+    }
+
+    private func size(_ b: Int) -> String { ShrinkFormat.size(b, fr: loc.lang == "fr") }
 
     private var filledZone: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -80,6 +170,7 @@ struct BacTabView: View {
                            "\(shelf.items.count) fichier\(shelf.items.count > 1 ? "s" : "")"))
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
+                targetMenu
                 Button(loc.s("Clear", "Vider")) { shelf.clear() }.controlSize(.small).glassButton()
             }
             ZStack(alignment: .topLeading) {
@@ -87,8 +178,13 @@ struct BacTabView: View {
                     HStack(spacing: 10) {
                         ForEach(shelf.items) { item in
                             FileChip(item: item,
+                                     canShrink: shrink.canShrink(item),
+                                     job: shrink.job(for: item),
                                      onRemove: { shelf.remove(item) },
-                                     onHover: { hover(item, $0) })
+                                     onHover: { hover(item, $0) },
+                                     onShrink: { shrink.shrink([item.url], origin: .shelf(item.id)) },
+                                     onActionHover: { inside in if inside { hover(item, false) } })
+                                .transition(.scale(scale: 0.5).combined(with: .opacity))
                         }
                     }
                 }
@@ -124,12 +220,45 @@ struct BacTabView: View {
 
 struct FileChip: View {
     let item: ShelfItem
+    let canShrink: Bool
+    let job: ShrinkModel.Job?
     let onRemove: () -> Void
     let onHover: (Bool) -> Void
+    let onShrink: () -> Void
+    let onActionHover: (Bool) -> Void
+
+    @ObservedObject private var loc = Loc.shared
+    @ObservedObject private var shrink = ShrinkModel.shared
+    @State private var hovering = false
 
     var body: some View {
         VStack(spacing: 4) {
-            ThumbnailView(url: item.url, side: 44)
+            Group {
+                if let job {
+                    // réduction lancée depuis le bac : pressée dans son anneau, sur place
+                    ShrinkRing(url: item.url, phase: job.phase, side: 30, ring: 44)
+                } else {
+                    ThumbnailView(url: item.url, side: 44)
+                }
+            }
+            .frame(width: 44, height: 44)
+            .overlay(alignment: .bottom) {
+                if hovering, canShrink, job == nil {
+                    Button(action: onShrink) {
+                        Text(loc.s("Shrink", "Réduire"))
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 7).padding(.vertical, 2.5)
+                            .background(Capsule().fill(Color.cubby))
+                            .fixedSize()
+                    }
+                    .buttonStyle(.plain)
+                    .onHover(perform: onActionHover)
+                    .help(loc.s("Shrink under \(size)", "Réduire sous \(size)"))
+                    .offset(y: 5)
+                    .transition(.scale(scale: 0.7).combined(with: .opacity))
+                }
+            }
             Text(item.url.lastPathComponent)
                 .font(.caption2).lineLimit(1).truncationMode(.middle)
                 .frame(width: 72)
@@ -145,10 +274,23 @@ struct FileChip: View {
             .padding(2)
         }
         .help(item.url.lastPathComponent)
-        .onHover(perform: onHover)
+        .onHover { inside in
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { hovering = inside }
+            onHover(inside)
+        }
+        .contextMenu {
+            if let job, !job.phase.finished {
+                Button(loc.s("Cancel shrinking", "Annuler la réduction")) { shrink.cancel(job.id) }
+            } else {
+                Button(loc.s("Shrink under \(size)", "Réduire sous \(size)"), action: onShrink)
+                    .disabled(!canShrink)
+            }
+        }
         // glisser le fichier VERS une autre app (Finder, Mail…)
         .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
     }
+
+    private var size: String { ShrinkFormat.size(shrink.target, fr: loc.lang == "fr") }
 }
 
 // Carte d'aperçu affichée au survol : grande vignette, nom complet, type et poids.
